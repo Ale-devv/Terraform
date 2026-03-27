@@ -1,0 +1,127 @@
+name: "Terraform Apply (Deploy)"
+
+# Executa automaticamente quando há merge para main
+# Aplica a infraestrutura no Azure
+on:
+  push:
+    branches:
+      - main
+    paths:
+      - "environments/**"
+      - "modules/**"
+
+  # Permite executar manualmente pelo portal GitHub
+  workflow_dispatch:
+    inputs:
+      environment:
+        description: "Ambiente a fazer deploy"
+        required: true
+        default: "dev"
+        type: choice
+        options:
+          - dev
+          - prod
+      action:
+        description: "Acção Terraform"
+        required: true
+        default: "apply"
+        type: choice
+        options:
+          - apply
+          - destroy
+
+env:
+  TF_LOG: INFO
+  ARM_CLIENT_ID: ${{ secrets.AZURE_CLIENT_ID }}
+  ARM_CLIENT_SECRET: ${{ secrets.AZURE_CLIENT_SECRET }}
+  ARM_SUBSCRIPTION_ID: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
+  ARM_TENANT_ID: ${{ secrets.AZURE_TENANT_ID }}
+
+jobs:
+  # ─── Deploy Dev (automático em cada push para main) ───────────────────────
+  deploy-dev:
+    name: "Deploy → Dev"
+    runs-on: ubuntu-latest
+    environment: dev
+    # Só corre em push automático (não em workflow_dispatch)
+    if: github.event_name == 'push'
+
+    defaults:
+      run:
+        working-directory: environments/dev
+
+    steps:
+      - name: Checkout código
+        uses: actions/checkout@v4
+
+      - name: Setup Terraform
+        uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: "1.7.0"
+
+      - name: Terraform Init
+        run: terraform init
+
+      - name: Terraform Plan
+        run: terraform plan -out=tfplan -input=false
+
+      - name: Terraform Apply
+        run: terraform apply -auto-approve -input=false tfplan
+
+      - name: Obter Outputs
+        id: outputs
+        run: |
+          echo "app_url=$(terraform output -raw app_service_url)" >> $GITHUB_OUTPUT
+          echo "rg_name=$(terraform output -raw resource_group_name)" >> $GITHUB_OUTPUT
+
+      - name: Resumo do Deploy
+        run: |
+          echo "## ✅ Deploy Dev Concluído!" >> $GITHUB_STEP_SUMMARY
+          echo "| Recurso | Valor |" >> $GITHUB_STEP_SUMMARY
+          echo "|---|---|" >> $GITHUB_STEP_SUMMARY
+          echo "| 🌐 URL da App | ${{ steps.outputs.outputs.app_url }} |" >> $GITHUB_STEP_SUMMARY
+          echo "| 📦 Resource Group | ${{ steps.outputs.outputs.rg_name }} |" >> $GITHUB_STEP_SUMMARY
+          echo "| 🕐 Deploy em | $(date) |" >> $GITHUB_STEP_SUMMARY
+
+  # ─── Deploy Manual (qualquer ambiente, com aprovação para prod) ───────────
+  deploy-manual:
+    name: "Deploy Manual → ${{ github.event.inputs.environment }}"
+    runs-on: ubuntu-latest
+    environment: ${{ github.event.inputs.environment }}
+    if: github.event_name == 'workflow_dispatch'
+
+    defaults:
+      run:
+        working-directory: environments/${{ github.event.inputs.environment }}
+
+    steps:
+      - name: Checkout código
+        uses: actions/checkout@v4
+
+      - name: Setup Terraform
+        uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: "1.7.0"
+
+      - name: Terraform Init
+        run: terraform init
+
+      # Apply ou Destroy conforme a escolha
+      - name: Terraform Plan
+        run: |
+          if [ "${{ github.event.inputs.action }}" = "destroy" ]; then
+            terraform plan -destroy -out=tfplan -input=false
+          else
+            terraform plan -out=tfplan -input=false
+          fi
+
+      - name: Terraform ${{ github.event.inputs.action }}
+        run: terraform apply -auto-approve -input=false tfplan
+
+      - name: Notificar resultado
+        run: |
+          ACTION="${{ github.event.inputs.action }}"
+          ENV="${{ github.event.inputs.environment }}"
+          echo "## $( [ "$ACTION" = "apply" ] && echo "✅ Deploy" || echo "🗑️ Destroy" ) $ENV Concluído!" >> $GITHUB_STEP_SUMMARY
+          echo "Executado por: **${{ github.actor }}**" >> $GITHUB_STEP_SUMMARY
+          echo "Em: **$(date)**" >> $GITHUB_STEP_SUMMARY

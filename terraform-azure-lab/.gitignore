@@ -1,0 +1,41 @@
+# =============================================================================
+# .gitignore — Terraform + Azure
+# =============================================================================
+
+# ── Terraform state (NUNCA commitar — contém dados sensíveis) ─────────────────
+*.tfstate
+*.tfstate.*
+*.tfstate.backup
+.terraform/
+.terraform.lock.hcl   # Commitar este se queres lock de versões (recomendado)
+
+# ── Variáveis com segredos ────────────────────────────────────────────────────
+terraform.tfvars
+*.tfvars
+!*.tfvars.example    # Manter os exemplos (sem valores reais)
+
+# ── Planos gerados localmente ─────────────────────────────────────────────────
+*.tfplan
+tfplan
+
+# ── Credenciais e chaves ──────────────────────────────────────────────────────
+*.pem
+*.key
+*.p12
+*.pfx
+.env
+.env.*
+credentials.json
+
+# ── IDEs ──────────────────────────────────────────────────────────────────────
+.vscode/
+.idea/
+*.swp
+*.swo
+.DS_Store
+Thumbs.db
+
+# ── Logs ──────────────────────────────────────────────────────────────────────
+crash.log
+crash.*.log
+*.log
